@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mawar Partikel</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: manipulation; }
+  p { position: fixed; left: 16px; right: 16px; bottom: 6%; margin: 0; text-align: center;
+      color: #f3d6de; font: bold 26px Georgia, serif; text-shadow: 0 0 12px #ff2a78; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Animasi mawar dari partikel"></canvas>
+<p>I LOVE YOU BUNDA ❤️</p>
+<script>
+const cv = document.getElementById('c'), x = cv.getContext('2d');
+let W, H, S;
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * d; cv.height = H * d;
+  x.setTransform(d, 0, 0, d, 0, 0);
+  S = Math.min(W / 340, H / 560);   // skala mengikuti ukuran layar
+}
+addEventListener('resize', resize); resize();
+
+const R = (a = 1, b = 0) => b + Math.random() * (a - b);
+const parts = [];
+// g: 0 = batang/daun, 1 = kelopak
+function add(px, py, color, g, delay, depth = 0) {
+  parts.push({ px, py, color, g, delay, depth,
+    rx: R(220, -220), ry: R(-250, -700), s: R(2.2, .8), ph: R(6.28) });
+}
+
+// Batang (koordinat: pusat bunga di 0,0)
+const stemX = t => Math.sin(t * 3) * 9;
+for (let i = 0; i < 420; i++) {
+  const t = Math.random();
+  add(stemX(t) + R(3, -3), 30 + t * 260, '#1fae6a', 0, (1 - t) * .9);
+}
+
+// Daun: bentuk lancip dengan tulang daun bergerigi
+function leaf(t, angle, len) {
+  const bx = stemX(t), by = 30 + t * 260, c = Math.cos(angle), s = Math.sin(angle);
+  for (let i = 0; i < 480; i++) {
+    const u = Math.random();
+    const width = Math.sin(Math.PI * u) * len * .25 * (1 + .12 * Math.sin(u * 40));
+    const k = i % 4;
+    const v = k === 0 ? (Math.random() < .5 ? -1 : 1) * width   // tepi
+            : k === 1 ? R(2, -2)                                // tulang tengah
+            : R(width, -width);                                 // isi
+    add(bx + u * len * c - v * s, by + u * len * s + v * c,
+        k < 2 ? '#3ee89a' : '#0f7d4c', 0, .5 + u * .6);
+  }
+}
+leaf(.45, Math.PI + .45, 85);
+leaf(.55, -.45, 90);
+leaf(.22, -.7, 50);
+
+// Kelopak: beberapa lapis, dari luar (gelap) ke dalam (terang)
+const layers = [
+  // jumlah, radius, warna tepi, warna isi
+  [6, 108, '#e0114f', '#8c0730'],
+  [6,  85, '#ff2a78', '#b30d4e'],
+  [5,  62, '#ff55a8', '#d6197a'],
+  [4,  42, '#ff8fd0', '#f0409c'],
+  [3,  22, '#ffe3f2', '#ff9ed4']
+];
+layers.forEach(([n, r, edge, fill], L) => {
+  for (let p = 0; p < n; p++) {
+    const mid = p / n * 6.283 + L * .6;
+    for (let i = 0; i < 300; i++) {
+      const isEdge = i % 3 === 0;
+      const a = R(1, -1);
+      const rim = r * (1 - .22 * a * a + .04 * Math.sin(a * 9 + p));
+      const d = isEdge ? rim : rim * Math.sqrt(Math.random());
+      const th = mid + a * (3.6 / n) * (.4 + .6 * d / r);
+      add(Math.cos(th) * d, Math.sin(th) * d * .78 - L * 3,
+          isEdge ? edge : fill, 1, 1.3 + (4 - L) * .12, L);
+    }
+  }
+});
+
+const stars = Array.from({ length: 90 }, () => [R(), R(), R(1.6, .4), R(6.28)]);
+const ease = v => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
+
+let start = performance.now();
+cv.addEventListener('pointerdown', () => { start = performance.now(); x.clearRect(0, 0, W, H); });
+
+// bunga susulan: [posisi X (bagian lebar layar), ukuran, mulai tumbuh (detik), warna]
+const garden = [
+  [-.30, .58, 6.0, 270],   // ungu
+  [ .31, .62, 7.2, 22],    // jingga
+  [-.16, .40, 8.6, null],
+  [ .17, .43, 9.6, 235],   // biru keunguan
+  [-.42, .36, 10.8, 5],
+  [ .43, .34, 11.6, 305]
+];
+
+const tinted = hue => parts.map(p =>
+  p.g && hue !== null ? `hsl(${hue},90%,${38 + (4 - p.depth) * 9}%)` : p.color);
+const gardenColors = garden.map(f => tinted(f[3]));
+
+// gambar satu mawar; sprout = true berarti tumbuh dari tanah
+function rose(now, t, cx, cy, sc, step, sprout, fall, colors) {
+  const bloom = ease((t - 3.2) / 2.8);
+  const sway = Math.sin(now / 1400 + cx) * 5;
+  for (let i = 0; i < parts.length; i += step) {
+    const p = parts[i];
+    const delay = sprout && !p.g ? (290 - p.py) / 290 * 1.6 : p.delay;
+    const k = ease((t - delay) / 1.6);
+    if (sprout && k === 0) continue;
+    let tx = p.px, ty = p.py;
+    if (p.g) {
+      const open = ease(bloom * 1.5 - (4 - p.depth) * .1);
+      const budX = p.px * .25;
+      const budY = p.py * .45 - (1 - Math.min(1, Math.abs(p.px) / 80)) * 14;
+      const spin = (1 - open) * .9;
+      const ox = p.px * Math.cos(spin) - p.py * Math.sin(spin) * .5;
+      tx = budX + (ox - budX) * open;
+      ty = budY + (p.py - budY) * open;
+    }
+    const h = Math.max(0, (290 - p.py) / 290);
+    const fx = sprout ? 0 : p.rx, fy = sprout ? 290 : p.ry;
+    const X = fx + (tx + sway * h - fx) * k + Math.sin(now / 500 + p.ph) * (1 + fall * 30);
+    const Y = fy + (ty - fy) * k + Math.cos(now / 600 + p.ph) + fall * fall * (380 + (i % 40));
+    x.globalAlpha = (.55 + .35 * Math.sin(now / 300 + p.ph)) * (1 - fall);
+    x.fillStyle = colors ? colors[i] : p.color;
+    x.fillRect(cx + X * sc, cy + Y * sc, p.s * sc * (sprout ? 1.5 : 1), p.s * sc * (sprout ? 1.5 : 1));
+  }
+}
+
+function draw(now) {
+  // siklus 24 detik: mawar utama mekar -> taman tumbuh -> luruh
+  const t = ((now - start) / 1000) % 24;
+  const bloom = ease((t - 3.2) / 2.8);
+  const fall = ease((t - 22) / 2);
+
+  x.globalCompositeOperation = 'source-over';
+  x.fillStyle = 'rgba(0,0,0,.35)';
+  x.fillRect(0, 0, W, H);
+  x.globalCompositeOperation = 'lighter';
+
+  x.fillStyle = '#ffd9e6';
+  for (const [sx, sy, s, ph] of stars) {
+    x.globalAlpha = .25 + .25 * Math.sin(now / 700 + ph);
+    // bintang turun terus; yang besar turun lebih cepat (efek kedalaman)
+    x.fillRect(sx * W, (sy * H + now * .03 * s) % H, s, s * 2);
+  }
+
+  const cx = W / 2, cy = H * .36;
+  const sway = Math.sin(now / 1400 + cx) * 5;
+  const ground = cy + 290 * S;
+  const spread = Math.min(W, 620 * S);   // agar tidak terlalu renggang di laptop
+
+  for (const [n, [gx, size, at]] of garden.entries()) {
+    if (t < at) continue;
+    rose(now, t - at, cx + gx * spread, ground - 290 * size * S, size * S, 4, true, fall, gardenColors[n]);
+  }
+  rose(now, t, cx, cy, S, 1, false, fall);
+
+  // cahaya di tengah bunga
+  const glow = bloom * (1 - fall);
+  if (glow > 0) {
+    const gx = cx + sway * S, g = x.createRadialGradient(gx, cy, 0, gx, cy, 70 * S);
+    g.addColorStop(0, 'rgba(255,190,220,.12)');
+    g.addColorStop(1, 'rgba(255,0,90,0)');
+    x.globalAlpha = glow;
+    x.fillStyle = g;
+    x.fillRect(gx - 70 * S, cy - 70 * S, 140 * S, 140 * S);
+  }
+  x.globalAlpha = 1;
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
